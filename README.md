@@ -1,4 +1,12 @@
-Mình đang làm app đo hiệu năng nor-Bench cho Android. Cần vài bạn chạy thử để chỉnh thang điểm.
+# nor-Bench (beta)
+App đo hiệu năng và theo dõi máy cho Android, giao diện tiếng Việt.
 
-Cài APK (link bên dưới). 2. Cài đặt, bật Đo lặp lại: 3 lần. 3. Bấm Bắt đầu, chờ xong.
-Hộp thoại "Giúp hiệu chỉnh điểm" hiện ra: bấm Xem dữ liệu để xem app gửi gì, rồi Gửi. Chỉ gửi kiểu máy và số đo, không có thông tin cá nhân. Có thể chọn "Không bao giờ" trong Cài đặt. Bạn nào máy yếu hay máy rất mạnh thì càng quý. Mình cảm ơn nhiều ạ!
+Tải: bấm Releases ở cột phải, tải tệp .apk mới nhất.
+
+Có gì: đo PERFORMANCE và ENDURANCE, tab LAB xem xung, nhiệt, pin, RAM theo thời gian thực.
+
+Lưu ý: bản beta, điểm còn sơ bộ, không so trực tiếp với app khác.
+
+Riêng tư: không tài khoản, không quảng cáo. Mục "Gửi kết quả (ẩn danh)" luôn hỏi trước và cho xem dữ liệu sẽ gửi.
+
+Quyền INTERNET: dùng để tải font và để gửi kết quả (tùy chọn).
