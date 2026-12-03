@@ -1,0 +1,139 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Số lần build trên GitHub (1, 2, 3...) làm versionCode, để mỗi bản mới luôn "mới hơn" bản đã cài.
+def runNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+// ---- Khóa ký ----
+// Có mật khẩu NOR_KEY_PASS (GitHub Secrets) và tệp app/nor-release.p12 thì ký bằng khóa riêng.
+// Chưa có thì tạm dùng khóa cũ nor-bench.keystore để build không bao giờ hỏng.
+def keyPass = System.getenv('NOR_KEY_PASS')
+def useOwnKey = (keyPass != null && keyPass.length() > 0 && file('nor-release.p12').exists())
+def signFile = useOwnKey ? file('nor-release.p12') : file('nor-bench.keystore')
+def signPass = useOwnKey ? keyPass : 'norbench'
+
+// Tên phiên bản lấy thẳng từ giao diện để app và hệ thống Android luôn ghi cùng một tên:
+// "<CURRENT_VERSION> (<BUILD>)", ví dụ "3.5 Beta (2026.11.29-36g)".
+// Từ bản 36g, giao diện nằm ở ui-source/index.html (workflow tạo ra trước khi Gradle chạy),
+// không còn ở assets/index.html (tệp đó không còn tồn tại vì giao diện giờ được mã hóa thành ui.bin).
+def uiFile = [file('ui-source/index.html'), file("$rootDir/norbench-android.html"), file('src/main/assets/index.html')].find { it.exists() }
+def appVersionName
+if (uiFile != null) {
+    def htmlText = uiFile.getText('UTF-8')
+    def mVer = (htmlText =~ /CURRENT_VERSION="([^"]+)"/)
+    def mBuild = (htmlText =~ /BUILD='([^']+)'/)
+    appVersionName = (mVer.find() && mBuild.find()) ? (mVer.group(1) + ' (' + mBuild.group(1) + ')') : "3.5 (b${runNumber})"
+} else {
+    // Chưa chạy bước "Chuẩn bị giao diện" của workflow (ví dụ build thử cục bộ) — không để Gradle báo lỗi.
+    appVersionName = "3.5 (b${runNumber})"
+}
+
+// ---- Mã hóa giao diện (ui-source/index.html -> assets/ui.bin) trước khi đóng gói ----
+// Dùng cùng khóa và cách ghép khóa như AssetCrypto.java. Sửa một bên thì phải sửa bên kia.
+tasks.register('encryptUi') {
+    doLast {
+        def outDir = file("$projectDir/src/main/assets")
+        def out = file("$outDir/ui.bin")
+        // Tự tìm nguồn giao diện, không phụ thuộc workflow có chạy bước "Chuẩn bị giao diện" hay chưa.
+        def candidates = [
+            file("$projectDir/ui-source/index.html"),      // bản đã làm rối do workflow tạo (ưu tiên)
+            file("$rootDir/norbench-android.html"),        // tệp giao diện ở gốc kho
+            file("$projectDir/src/main/assets/index.html") // đường cũ (nếu workflow cũ còn chép vào đây)
+        ]
+        def src = candidates.find { it.exists() }
+        if (src == null) throw new GradleException("Khong thay giao dien: can ui-source/index.html hoac norbench-android.html o goc kho")
+        def A = [243,142,204,206,168,123,40,174,45,188,215,194,106,134,143,98,79,24,120,115,202,46,217,157,5,130,118,68,83,133,58,98] as int[]
+        def B = [241,153,237,47,72,196,107,123,198,147,20,208,95,165,181,240,11,98,127,199,154,41,214,206,114,108,44,100,230,88,120,75] as int[]
+        def x = new byte[A.length]
+        for (int i = 0; i < A.length; i++) x[i] = (byte) (A[i] ^ B[i])
+        def md = java.security.MessageDigest.getInstance('SHA-256')
+        md.update(x)
+        md.update('nor-bench-ui-v1'.getBytes('UTF-8'))
+        def key = md.digest()
+        def iv = new byte[12]
+        new java.security.SecureRandom().nextBytes(iv)
+        def cipher = javax.crypto.Cipher.getInstance('AES/GCM/NoPadding')
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,
+                new javax.crypto.spec.SecretKeySpec(key, 'AES'),
+                new javax.crypto.spec.GCMParameterSpec(128, iv))
+        def plain = src.getText('UTF-8').getBytes('UTF-8')
+        def ct = cipher.doFinal(plain)
+        outDir.mkdirs()
+        out.withOutputStream { s2 -> s2.write(iv); s2.write(ct) }
+        // Không để bản chữ thường lọt vào APK (kể cả khi workflow cũ còn chép vào assets/index.html).
+        def leak = file("$projectDir/src/main/assets/index.html")
+        if (leak.exists()) leak.delete()
+        println("encryptUi: dung ${src} (${plain.length} byte) -> ${out.length()} byte (ma hoa)")
+    }
+}
+afterEvaluate {
+    tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach { dependsOn encryptUi }
+}
+
+android {
+    namespace 'com.norbench.app'
+    compileSdk 34
+    ndkVersion '26.1.10909125'
+
+    defaultConfig {
+        applicationId 'com.norbench.app'
+        minSdk 29
+        targetSdk 34
+        versionCode runNumber
+        versionName appVersionName
+
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+
+    signingConfigs {
+        main {
+            storeFile signFile
+            storePassword signPass
+            keyAlias 'norbench'
+            keyPassword signPass
+            storeType 'pkcs12'
+        }
+    }
+
+    androidResources {
+        noCompress 'bin'
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.main
+        }
+        release {
+            minifyEnabled true
+            shrinkResources false
+            debuggable false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.main
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Địa chỉ Google Form nhận kết quả ẩn danh. Mỗi dòng bên dưới chỉ xuất hiện MỘT lần. -->
+    <string name="nor_form_url" translatable="false">https://docs.google.com/forms/d/e/1FAIpQLSeU4kmm_BnYtO-Zm6ssUIglbtIKBEPooKRXXmkVxwb6z2Ssug/formResponse</string>
+    <string name="nor_form_entry" translatable="false">entry.2062658741</string>
+</resources>
